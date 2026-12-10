@@ -73,6 +73,15 @@ Khối `"vision"` trong `layout.json` bật bộ nhận diện theo màu. Mỗi 
 3. Khi bot chạy, bong bóng hiện `b<bóng> s<mình> o<đối thủ> ok|?` để theo dõi.
 4. Nếu bóng và áo trùng màu với vạch sân/HUD, thu hẹp `roi` hoặc đặt `marker` (màu mũi tên trên đầu cầu thủ đang điều khiển).
 
+## Cấu hình cho chế độ khung thành ở phía trên
+
+- Đội nhà áo đỏ; đối thủ là mọi cầu thủ không mặc đỏ (`opponentByShape`). Đối thủ áo xanh lá sẽ không nhận ra được.
+- Khung thành đối phương ở phía trên (`attackAngle: 90`).
+- Mất bóng: giữ B (tranh bóng), A (xoạc). Có bóng: B (chuyền), A (sút).
+- `defending` nhận bằng chữ PRESSURE trên nút B; trong trận mà không thấy chữ này thì coi là `attacking`
+  (chưa có ảnh chụp lúc có bóng để dò trực tiếp).
+- Sau khi cài bản mới, bấm **Khôi phục mặc định** để bỏ cấu hình cũ đã lưu.
+
 ## Viết logic của bạn
 
 Mọi chiến thuật nằm trong `Brain.kt`. Các lệnh có sẵn:

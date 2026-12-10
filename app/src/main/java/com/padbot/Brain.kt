@@ -14,7 +14,7 @@ import kotlin.random.Random
  * Khi cấu hình có khối "vision" (enabled), bot nhìn thấy bóng/cầu thủ qua VisionPipeline và
  * chạy theo bóng, đưa bóng về khung thành, sút/chuyền/tắc bóng theo khoảng cách.
  * Nếu không thấy bóng quá lâu (hoặc vision tắt) thì quay lại logic mẫu cũ (attack()/defend()):
- * chạy theo hướng tấn công và chuyền/sút theo nhịp ngẫu nhiên.
+ * chỉ chạy theo hướng tấn công (hoặc lùi về và giữ B), không bấm nút mù.
  */
 class Brain(private val cfg: Config) {
     var state = "no_frame"
@@ -98,7 +98,7 @@ class Brain(private val cfg: Config) {
             when (action) {
                 Action.SHOOT -> { t.tap("shoot", 220); nextAction = now + 700 }
                 Action.PASS -> { t.tap("pass"); nextAction = now + 500 }
-                Action.TACKLE -> { t.tap("tackle"); nextAction = now + 800 }
+                Action.TACKLE -> { t.tap("tackle"); nextAction = now + 1500 }
                 else -> {}
             }
         }
@@ -109,31 +109,17 @@ class Brain(private val cfg: Config) {
         wander = (wander + rnd.nextFloat() * 16f - 8f).coerceIn(-35f, 35f)
     }
 
+    /** Không thấy bóng: chỉ chạy lên, không bấm mù (A là xoạc khi mất bóng, dễ phạm lỗi). */
     private fun attack(t: TouchController, now: Long) {
         drift()
         t.hold("pressure", false)
         t.joystick(cfg.attackAngle + wander, 1f)
-        t.hold("sprint", true)
-        if (now >= nextAction) {
-            val r = rnd.nextFloat()
-            when {
-                r < 0.55f -> t.tap("pass")
-                r < 0.80f -> t.tap("through")
-                else -> t.tap("shoot", 220)
-            }
-            nextAction = now + 900 + rnd.nextLong(900)
-        }
     }
 
     private fun defend(t: TouchController, now: Long) {
         drift()
-        t.hold("sprint", false)
         t.joystick(cfg.attackAngle + 180f + wander, 0.8f)
         t.hold("pressure", true)
-        if (now >= nextAction) {
-            t.tap("tackle")
-            nextAction = now + 1200 + rnd.nextLong(800)
-        }
     }
 
     private companion object {

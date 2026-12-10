@@ -30,6 +30,14 @@ data class VisionConfig(
     val tackleDist: Float = 0.07f,
     val leadSeconds: Float = 0.25f,
     val maxLostFrames: Int = 8,
+    /** Màu bóng thứ hai (một số trận dùng bóng cam); nếu thấy thì được ưu tiên hơn `ball`. */
+    val ballAlt: ColorSpec? = null,
+    /** Tỉ lệ tối thiểu pixel cỏ bao quanh một ứng viên bóng (0 = không lọc). */
+    val ballGrassRing: Float = 0f,
+    /** true = đối thủ là mọi cầu thủ không mặc đỏ (tách khỏi nền cỏ), bỏ qua `opponent.color`. */
+    val opponentByShape: Boolean = false,
+    /** Các vùng HUD bị bỏ qua (joystick, nút, minimap...). */
+    val exclude: List<Roi> = emptyList(),
 ) {
     /** Lật khung thành sang trái khi hướng tấn công (độ, 0 = phải, 180 = trái) quay về bên trái. */
     fun forAttackAngle(attackAngleDeg: Float): VisionConfig =
@@ -51,7 +59,19 @@ data class VisionConfig(
             }
             val r = v.optJSONObject("roi")
             val goal = v.optJSONObject("goal")
+            val ex = v.optJSONArray("exclude")
+            val exclude = (0 until (ex?.length() ?: 0)).map { i ->
+                val e = ex!!.getJSONObject(i)
+                Roi(
+                    e.getDouble("x0").toFloat(), e.getDouble("y0").toFloat(),
+                    e.getDouble("x1").toFloat(), e.getDouble("y1").toFloat(),
+                )
+            }
             return VisionConfig(
+                ballAlt = spec("ballAlt", null),
+                ballGrassRing = v.optDouble("ballGrassRing", 0.0).toFloat(),
+                opponentByShape = v.optBoolean("opponentByShape", false),
+                exclude = exclude,
                 enabled = v.optBoolean("enabled", true),
                 step = v.optInt("step", d.step).coerceAtLeast(1),
                 roi = if (r == null) d.roi else Roi(

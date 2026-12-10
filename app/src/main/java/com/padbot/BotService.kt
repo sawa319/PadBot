@@ -125,7 +125,8 @@ class BotService : AccessibilityService() {
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = 60; y = 40
+            // Đặt trên cùng, bên phải đồng hồ trận đấu để không che vùng dò màu
+            x = Screen.size(this@BotService).first * 45 / 100; y = 0
         }
 
         var downX = 0f; var downY = 0f; var startX = 0; var startY = 0; var moved = false

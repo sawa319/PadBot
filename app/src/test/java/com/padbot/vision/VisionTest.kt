@@ -79,6 +79,18 @@ class VisionTest {
         assertEquals(Action.TACKLE, dec.action)
     }
 
+    @Test fun opponentsByShapeIgnoreLinesAndRedPlayers() {
+        val px = frame()
+        for (x in 0 until w) for (y in 300..301) px[y * w + x] = 0xFFEEEEEE.toInt() // vạch sân
+        disc(px, 200, 200, 7, 0xD22323)
+        disc(px, 300, 200, 7, 0xEEEEEE)
+        disc(px, 400, 200, 7, 0x202080)
+        val cfg = VisionConfig(self = ColorSpec(0xD22323, 48, 6, 200), opponentByShape = true)
+        val d = Detector(cfg).detect(IntArraySource(px, w, h))
+        assertEquals(1, d.self.size)
+        assertEquals(2, d.opponents.size)
+    }
+
     @Test fun configParsingAndGoalMirroring() {
         val none = VisionConfig.fromJson(JSONObject("""{"tickMs":60}"""))
         assertFalse(none.enabled) // không có khối vision => giữ hành vi cũ
