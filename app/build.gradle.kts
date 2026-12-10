@@ -26,3 +26,8 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
 }
+
+dependencies {
+    testImplementation(kotlin("test"))
+    testImplementation("org.json:json:20240303")
+}

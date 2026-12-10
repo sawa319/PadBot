@@ -9,6 +9,7 @@ import android.media.projection.MediaProjection
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
+import com.padbot.vision.PixelSource
 import java.nio.ByteBuffer
 import kotlin.math.abs
 
@@ -33,6 +34,15 @@ class Frame(
         return (r shl 16) or (g shl 8) or b
     }
 
+    /** Màu 0xRRGGBB tại pixel (x, y), đã nằm trong khung. */
+    fun rgbAt(x: Int, y: Int): Int {
+        val i = y * rowStride + x * pixelStride
+        if (i + 2 >= data.size) return 0
+        return ((data[i].toInt() and 0xFF) shl 16) or
+            ((data[i + 1].toInt() and 0xFF) shl 8) or
+            (data[i + 2].toInt() and 0xFF)
+    }
+
     fun matches(p: Probe): Boolean {
         val c = rgb(p.x, p.y)
         return abs(((c shr 16) and 0xFF) - ((p.color shr 16) and 0xFF)) <= p.tol &&
@@ -48,6 +58,13 @@ class Frame(
         full.copyPixelsFromBuffer(ByteBuffer.wrap(padded, 0, need))
         return if (bw == w) full else Bitmap.createBitmap(full, 0, 0, w, h)
     }
+}
+
+/** Cầu nối Frame -> PixelSource cho tầng nhận diện bóng/cầu thủ. */
+class FrameSource(private val f: Frame) : PixelSource {
+    override val width: Int get() = f.w
+    override val height: Int get() = f.h
+    override fun rgb(x: Int, y: Int): Int = f.rgbAt(x, y)
 }
 
 /** Tầng "nhìn": nhận khung hình liên tục từ MediaProjection. */

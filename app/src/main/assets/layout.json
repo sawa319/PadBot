@@ -15,6 +15,19 @@
 
   "attackAngle": 0,
 
+  "vision": {
+    "_ghi_chu": "Nhan dien bong/cau thu theo mau. PadBot chup o NUA do phan giai nen step=2. Mau/kich thuoc la uoc luong - dung nut 'Thu nhan dien tren anh chup' de chinh. goal la khung thanh doi phuong khi tan cong sang PHAI (tu lat theo attackAngle).",
+    "enabled": true,
+    "step": 2,
+    "roi": { "x0": 0.0, "y0": 0.12, "x1": 1.0, "y1": 1.0 },
+    "ball":     { "color": "#FFFFFF", "tol": 40, "minArea": 2, "maxArea": 30 },
+    "self":     { "color": "#1E3CDC", "tol": 50, "minArea": 6, "maxArea": 150 },
+    "opponent": { "color": "#D22828", "tol": 50, "minArea": 6, "maxArea": 150 },
+    "goal": { "x": 0.97, "y": 0.5 },
+    "possessionDist": 0.055, "avoidDist": 0.12, "shootDist": 0.28, "tackleDist": 0.07,
+    "leadSeconds": 0.25, "maxLostFrames": 8
+  },
+
   "states": {
     "menu_continue": [ { "x": 0.85, "y": 0.90, "color": "#FFC107", "tol": 40 } ],
     "attacking":     [ { "x": 0.80, "y": 0.84, "color": "#2E7D32", "tol": 40 } ],

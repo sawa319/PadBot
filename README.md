@@ -11,6 +11,7 @@ Chạy bằng AccessibilityService và MediaProjection, không cần root, khôn
 | Quyết định (nhận diện trạng thái → hành động) | `Brain.kt` | `IS35FtLd4IO` (`Handle*`) |
 | Nhìn (đọc pixel màn hình) | `Capture.kt`, `CaptureService.kt` | `NJJa7aFO` (app gốc đọc RAM, ở đây đọc pixel) |
 | Vòng lặp + bong bóng nổi | `BotService.kt` | overlay + service |
+| Nhận diện bóng/cầu thủ → góc joystick + hành động | `vision/*` (Detector, BallTracker, Steering, VisionPipeline) | `NJJa7aFO` (đọc pixel thay vì RAM) |
 | Cấu hình toạ độ/màu | `assets/layout.json`, `Config.kt` | `BotConfig` |
 | Cấp quyền + hiệu chỉnh | `MainActivity.kt` | `MainActivity` |
 
@@ -50,6 +51,28 @@ Nếu có Android Studio: mở thư mục và bấm Run.
 
 Toạ độ chuẩn hoá trong khoảng 0..1 theo màn hình **ngang**, nên dùng được cho mọi độ phân giải.
 
+## Nhận diện bóng và cầu thủ (mới)
+
+Khối `"vision"` trong `layout.json` bật bộ nhận diện theo màu. Mỗi tick, `Brain` đưa khung hình qua
+`VisionPipeline`: tách vùng màu (bóng, cầu thủ mình, đối thủ) → theo dõi bóng → chọn cầu thủ đang
+điều khiển → ra góc joystick + hành động (`SPRINT/PASS/SHOOT/TACKLE`).
+
+- Tấn công: chưa có bóng thì chạy chặn đầu bóng; có bóng thì chạy về khung thành, tránh đối thủ gần,
+  sút khi đủ gần khung thành, chuyền khi bị chắn phía trước.
+- Phòng thủ: áp sát bóng, tắc bóng khi đủ gần.
+- Mất dấu bóng/cầu thủ ~10 tick (≈0,6 s) thì quay lại logic mẫu cũ. Không có khối `vision` hoặc `"enabled": false`
+  thì bot chạy đúng như trước.
+- `goal` khai báo cho trường hợp tấn công sang PHẢI; `Brain` tự lật theo `attackAngle` (180° = sang trái).
+
+### Hiệu chỉnh nhận diện
+1. Chụp ảnh khi đang trong trận (nhấn giữ bong bóng), mở PadBot → **Xem ảnh chụp**, chạm vào bóng / áo cầu thủ
+   mình / áo đối thủ để lấy mã màu, dán vào `vision.ball.color`, `self.color`, `opponent.color`.
+2. Bấm **Thử nhận diện trên ảnh chụp** (dùng JSON đang sửa, chưa cần lưu): vòng hồng = bóng,
+   lục lam = mình, vàng = đối thủ. Chỉnh `tol`, `minArea`, `maxArea`, `roi` đến khi mỗi đối tượng chỉ ra đúng số lượng.
+   PadBot chụp ở **nửa** độ phân giải nên diện tích tính theo ô lưới (mặc định `step` = 2).
+3. Khi bot chạy, bong bóng hiện `b<bóng> s<mình> o<đối thủ> ok|?` để theo dõi.
+4. Nếu bóng và áo trùng màu với vạch sân/HUD, thu hẹp `roi` hoặc đặt `marker` (màu mũi tên trên đầu cầu thủ đang điều khiển).
+
 ## Viết logic của bạn
 
 Mọi chiến thuật nằm trong `Brain.kt`. Các lệnh có sẵn:
@@ -69,7 +92,9 @@ Thêm trạng thái mới: khai báo trong `states` của JSON, rồi thêm mộ
 
 ## Giới hạn hiện tại
 
-- Bot chưa biết vị trí bóng và cầu thủ, mới chỉ biết "đang ở màn hình nào". Bước nâng cấp tiếp theo
-  là xử lý ảnh trong `Frame`: tìm minimap, chấm màu cầu thủ, quả bóng.
+- Nhận diện dựa trên màu: cần hiệu chỉnh theo từng game/giao diện; chưa phân biệt đồng đội với cầu thủ khác
+  cùng màu, chưa dùng minimap, chưa tự hiệu chỉnh (bước tiếp theo).
+- Phần vision có unit test (`gradle :app:testDebugUnitTest`, CI chạy trước khi build). Phần ghép vào
+  `Brain`/`MainActivity` chưa được chạy thử trên thiết bị thật.
 - Tối đa khoảng 10 ngón cùng lúc (`getMaxStrokeCount`); mỗi tick tối đa 4 lần bấm.
 - Dùng bot có thể vi phạm điều khoản của game, nên tự cân nhắc rủi ro bị khoá tài khoản.

@@ -2,6 +2,7 @@ package com.padbot
 
 import android.content.Context
 import android.graphics.Color
+import com.padbot.vision.VisionConfig
 import org.json.JSONObject
 import java.io.File
 
@@ -19,6 +20,7 @@ class Config(
     val buttons: Map<String, P>,
     val states: LinkedHashMap<String, List<Probe>>, // thứ tự = độ ưu tiên khi nhận diện
     val menuTaps: Map<String, P>,  // trạng thái menu -> điểm cần bấm
+    val vision: VisionConfig = VisionConfig(enabled = false), // nhận diện bóng/cầu thủ
 ) {
     companion object {
         private const val FILE = "layout.json"
@@ -80,6 +82,7 @@ class Config(
                 buttons = pointMap(j.optJSONObject("buttons")),
                 states = states,
                 menuTaps = pointMap(j.optJSONObject("menuTaps")),
+                vision = VisionConfig.fromJson(j),
             )
         }
     }

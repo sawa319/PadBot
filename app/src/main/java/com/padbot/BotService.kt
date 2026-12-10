@@ -79,7 +79,7 @@ class BotService : AccessibilityService() {
         val now = SystemClock.uptimeMillis()
         val frame = Capture.latest?.takeIf { now - it.time < 500 }  // bỏ khung hình cũ
         b.step(frame, t, now)
-        setBubble("■ ${b.state}", COLOR_RUN)
+        setBubble("■ ${b.state} ${b.debug}".trim(), COLOR_RUN)
         t.flush { tick(gen) }
     }
 

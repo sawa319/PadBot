@@ -6,6 +6,9 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Typeface
 import android.media.projection.MediaProjectionManager
 import android.os.Build
@@ -21,6 +24,8 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import com.padbot.vision.Blob
+import com.padbot.vision.Detector
 import java.util.Locale
 
 /** Màn hình cài đặt: cấp quyền, hiệu chỉnh toạ độ/màu, sửa cấu hình JSON. */
@@ -68,6 +73,9 @@ class MainActivity : Activity() {
         label("HIỆU CHỈNH: vào game, NHẤN GIỮ bong bóng để chụp màn hình, quay lại đây bấm " +
             "\"Xem ảnh chụp\" rồi chạm vào ảnh để lấy toạ độ + màu (dán vào JSON bên dưới).")
         button("Xem ảnh chụp") { showSnapshot() }
+        label("KIỂM TRA NHẬN DIỆN: chạy bộ phát hiện bóng/cầu thủ (khối \"vision\" trong JSON bên dưới, " +
+            "chưa cần lưu) lên ảnh chụp. Vòng hồng = bóng, lục lam = cầu thủ mình, vàng = đối thủ, trắng = mũi tên đánh dấu.")
+        button("Thử nhận diện trên ảnh chụp") { detectOnSnapshot() }
 
         pick = TextView(this).apply {
             typeface = Typeface.MONOSPACE
@@ -148,6 +156,36 @@ class MainActivity : Activity() {
         snap = f.toBitmap()
         image.setImageBitmap(snap)
         pick.text = "Ảnh ${f.w}x${f.h} – chạm vào ảnh để lấy điểm"
+    }
+
+    private fun detectOnSnapshot() {
+        val f = Capture.snapshot
+        if (f == null) {
+            toast("Chưa có ảnh chụp. Vào game và nhấn giữ bong bóng.")
+            return
+        }
+        val cfg = try {
+            Config.parse(editor.text.toString()).vision.copy(enabled = true)
+        } catch (e: Exception) {
+            toast("JSON lỗi: ${e.message}")
+            return
+        }
+        val det = Detector(cfg).detect(FrameSource(f))
+        val base = f.toBitmap()
+        snap = base                                   // ảnh gốc vẫn dùng để chạm lấy màu
+        val shown = base.copy(Bitmap.Config.ARGB_8888, true)
+        val canvas = Canvas(shown)
+        fun ring(list: List<Blob>, color: Int) {
+            val paint = Paint().apply { style = Paint.Style.STROKE; strokeWidth = 3f; this.color = color }
+            for (b in list) canvas.drawCircle(b.x * shown.width, b.y * shown.height, 14f, paint)
+        }
+        ring(det.ball, Color.MAGENTA)
+        ring(det.self, Color.CYAN)
+        ring(det.opponents, Color.YELLOW)
+        ring(det.marker, Color.WHITE)
+        image.setImageBitmap(shown)
+        pick.text = "Thấy: bóng ${det.ball.size} | mình ${det.self.size} | đối thủ ${det.opponents.size}" +
+            (if (cfg.marker != null) " | mũi tên ${det.marker.size}" else "")
     }
 
     @Deprecated("Activity API cũ nhưng vẫn hoạt động, không cần AndroidX")
