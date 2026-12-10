@@ -1,0 +1,27 @@
+{
+  "_ghi_chu": "Toa do chuan hoa 0..1 theo man hinh NGANG (x: trai->phai, y: tren->duoi). Gia tri mac dinh chi la uoc luong - hay hieu chinh lai.",
+  "tickMs": 60,
+
+  "joystick": { "x": 0.14, "y": 0.74, "radius": 0.11 },
+
+  "buttons": {
+    "pass":     { "x": 0.80, "y": 0.84 },
+    "through":  { "x": 0.87, "y": 0.62 },
+    "shoot":    { "x": 0.93, "y": 0.78 },
+    "sprint":   { "x": 0.70, "y": 0.88 },
+    "tackle":   { "x": 0.93, "y": 0.78 },
+    "pressure": { "x": 0.80, "y": 0.84 }
+  },
+
+  "attackAngle": 0,
+
+  "states": {
+    "menu_continue": [ { "x": 0.85, "y": 0.90, "color": "#FFC107", "tol": 40 } ],
+    "attacking":     [ { "x": 0.80, "y": 0.84, "color": "#2E7D32", "tol": 40 } ],
+    "defending":     [ { "x": 0.80, "y": 0.84, "color": "#C62828", "tol": 40 } ]
+  },
+
+  "menuTaps": {
+    "menu_continue": { "x": 0.85, "y": 0.90 }
+  }
+}
