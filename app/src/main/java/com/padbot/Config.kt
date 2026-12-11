@@ -2,6 +2,8 @@ package com.padbot
 
 import android.content.Context
 import android.graphics.Color
+import com.padbot.vision.MinimapConfig
+import com.padbot.vision.Roi
 import com.padbot.vision.VisionConfig
 import org.json.JSONObject
 import java.io.File
@@ -21,6 +23,7 @@ class Config(
     val states: LinkedHashMap<String, List<Probe>>, // thứ tự = độ ưu tiên khi nhận diện
     val menuTaps: Map<String, P>,  // trạng thái menu -> điểm cần bấm
     val vision: VisionConfig = VisionConfig(enabled = false), // nhận diện bóng/cầu thủ
+    val minimap: MinimapConfig? = null, // null = không đọc minimap
 ) {
     companion object {
         private const val FILE = "layout.json"
@@ -83,6 +86,14 @@ class Config(
                 states = states,
                 menuTaps = pointMap(j.optJSONObject("menuTaps")),
                 vision = VisionConfig.fromJson(j),
+                minimap = j.optJSONObject("minimap")?.takeIf { it.optBoolean("enabled", true) }?.let {
+                    MinimapConfig(
+                        Roi(
+                            it.getDouble("x0").toFloat(), it.getDouble("y0").toFloat(),
+                            it.getDouble("x1").toFloat(), it.getDouble("y1").toFloat(),
+                        )
+                    )
+                },
             )
         }
     }

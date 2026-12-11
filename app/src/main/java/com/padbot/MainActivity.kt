@@ -26,6 +26,7 @@ import android.widget.TextView
 import android.widget.Toast
 import com.padbot.vision.Blob
 import com.padbot.vision.Detector
+import com.padbot.vision.Minimap
 import java.util.Locale
 
 /** Màn hình cài đặt: cấp quyền, hiệu chỉnh toạ độ/màu, sửa cấu hình JSON. */
@@ -164,12 +165,13 @@ class MainActivity : Activity() {
             toast("Chưa có ảnh chụp. Vào game và nhấn giữ bong bóng.")
             return
         }
-        val cfg = try {
-            Config.parse(editor.text.toString()).vision.copy(enabled = true)
+        val full = try {
+            Config.parse(editor.text.toString())
         } catch (e: Exception) {
             toast("JSON lỗi: ${e.message}")
             return
         }
+        val cfg = full.vision.copy(enabled = true)
         val det = Detector(cfg).detect(FrameSource(f))
         val base = f.toBitmap()
         snap = base                                   // ảnh gốc vẫn dùng để chạm lấy màu
@@ -186,6 +188,11 @@ class MainActivity : Activity() {
         image.setImageBitmap(shown)
         pick.text = "Thấy: bóng ${det.ball.size} | mình ${det.self.size} | đối thủ ${det.opponents.size}" +
             (if (cfg.marker != null) " | mũi tên ${det.marker.size}" else "")
+        full.minimap?.let { mc ->
+            val m = Minimap(mc).detect(FrameSource(f))
+            pick.append("\nMinimap: bóng ${m.ball.size} | mình ${m.self.size} | đối thủ ${m.opponents.size}" +
+                " | đang điều khiển ${m.marker.size}")
+        }
     }
 
     @Deprecated("Activity API cũ nhưng vẫn hoạt động, không cần AndroidX")

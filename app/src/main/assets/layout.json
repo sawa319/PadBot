@@ -25,6 +25,7 @@
     }
   },
   "attackAngle": 90,
+  "minimap": { "x0": 0.4505, "y0": 0.667, "x1": 0.549, "y1": 0.926 },
   "vision": {
     "_ghi_chu": "Man hinh doc: khung thanh doi phuong o PHIA TREN (attackAngle 90). Do theo anh 960x540.",
     "enabled": true,

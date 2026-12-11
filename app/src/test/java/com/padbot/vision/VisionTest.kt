@@ -91,6 +91,21 @@ class VisionTest {
         assertEquals(2, d.opponents.size)
     }
 
+    @Test fun minimapSeesHolderAndPasses() {
+        val px = frame()
+        fun box(x: Int, y: Int, size: Int, rgb: Int) {
+            for (j in y until y + size) for (i in x until x + size) px[j * w + i] = rgb
+        }
+        box(318, 178, 9, 0x1A1008) // viền đen của cầu thủ đang điều khiển
+        box(319, 179, 7, 0xD01010)
+        box(321, 181, 3, 0xE8A0A0) // bóng đè lên icon
+        box(320, 168, 6, 0x5C90E8) // đối thủ chắn phía trước
+        val mm = Minimap(MinimapConfig(Roi(0.25f, 0.1f, 0.75f, 0.9f)))
+        val r = mm.process(IntArraySource(px, w, h), 0L, false)!!
+        assertEquals(Phase.ATTACKING, r.phase)
+        assertEquals(Action.PASS, r.decision.action)
+    }
+
     @Test fun configParsingAndGoalMirroring() {
         val none = VisionConfig.fromJson(JSONObject("""{"tickMs":60}"""))
         assertFalse(none.enabled) // không có khối vision => giữ hành vi cũ

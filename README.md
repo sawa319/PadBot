@@ -82,6 +82,12 @@ Khối `"vision"` trong `layout.json` bật bộ nhận diện theo màu. Mỗi 
   (chưa có ảnh chụp lúc có bóng để dò trực tiếp).
 - Sau khi cài bản mới, bấm **Khôi phục mặc định** để bỏ cấu hình cũ đã lưu.
 
+## Minimap
+
+Khối `minimap` trong `layout.json` là đường biên sân trên minimap. Bot ưu tiên đọc minimap
+(bóng trắng, hoặc hồng khi đè lên người giữ bóng; viền đen = cầu thủ đang điều khiển).
+Không đọc được thì dùng màn hình chính.
+
 ## Viết logic của bạn
 
 Mọi chiến thuật nằm trong `Brain.kt`. Các lệnh có sẵn:

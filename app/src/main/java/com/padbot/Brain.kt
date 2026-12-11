@@ -1,6 +1,7 @@
 package com.padbot
 
 import com.padbot.vision.Action
+import com.padbot.vision.Minimap
 import com.padbot.vision.Phase
 import com.padbot.vision.VisionPipeline
 import kotlin.random.Random
@@ -27,6 +28,8 @@ class Brain(private val cfg: Config) {
     private val vision: VisionPipeline? =
         if (cfg.vision.enabled) VisionPipeline(cfg.vision.forAttackAngle(cfg.attackAngle)) else null
     private var unseen = 0
+    private val minimap = cfg.minimap?.let { Minimap(it) }
+    private var mapPhase: Phase? = null
 
     private val rnd = Random(System.nanoTime())
     private var lastMenuTap = 0L
@@ -48,6 +51,7 @@ class Brain(private val cfg: Config) {
             state = s
             nextAction = now + 300   // chờ một chút khi vừa đổi trạng thái
             vision?.reset()
+            minimap?.reset()
             unseen = 0
         }
 
@@ -65,6 +69,19 @@ class Brain(private val cfg: Config) {
 
     /** Dùng vision nếu thấy bóng + cầu thủ; mất dấu ngắn thì giữ lệnh cũ, mất lâu thì dùng logic mẫu. */
     private fun play(f: Frame?, t: TouchController, now: Long, phase: Phase) {
+        // Ưu tiên minimap; không đọc được thì dùng màn hình chính.
+        val mm = if (f != null) minimap?.process(FrameSource(f), now, phase == Phase.DEFENDING) else null
+        if (mm != null) {
+            val d = minimap?.lastDetections
+            debug = "map s${d?.self?.size ?: 0} o${d?.opponents?.size ?: 0}"
+            if (mapPhase != mm.phase) {
+                mapPhase = mm.phase
+                nextAction = maxOf(nextAction, now + 200)
+            }
+            unseen = 0
+            act(mm.decision.angleDeg, mm.decision.action, t, now, mm.phase)
+            return
+        }
         val vp = vision
         if (vp != null && f != null) {
             val dec = vp.process(FrameSource(f), now, phase)
