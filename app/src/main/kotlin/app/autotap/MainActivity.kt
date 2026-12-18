@@ -194,6 +194,35 @@ fun Home(tick: Int, onEdit: (String) -> Unit) {
     }
     val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
+    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            Thread {
+                val r = runCatching { Store.importZip(ctx, uri) }
+                Handler(Looper.getMainLooper()).post {
+                    r.onSuccess { n ->
+                        scenarios = Store.list(ctx)
+                        sel = n
+                        Toast.makeText(ctx, "Đã nhập kịch bản: $n", Toast.LENGTH_LONG).show()
+                    }.onFailure { e ->
+                        Toast.makeText(ctx, "Nhập lỗi: ${e.message}", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }.start()
+        }
+    }
+    val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        val n = chosen
+        if (uri != null && n != null) {
+            Thread {
+                val r = runCatching { Store.exportZip(ctx, n, uri) }
+                Handler(Looper.getMainLooper()).post {
+                    r.onSuccess { Toast.makeText(ctx, "Đã xuất: $n", Toast.LENGTH_LONG).show() }
+                        .onFailure { e -> Toast.makeText(ctx, "Xuất lỗi: ${e.message}", Toast.LENGTH_LONG).show() }
+                }
+            }.start()
+        }
+    }
+
     fun open(name: String) {
         try {
             Store.load(ctx, name)
@@ -235,11 +264,17 @@ fun Home(tick: Int, onEdit: (String) -> Unit) {
                         Text(n)
                     }
                 }
-                TextButton(onClick = {
-                    val n = Store.create(ctx)
-                    scenarios = Store.list(ctx)
-                    sel = n
-                }) { Text("＋ Kịch bản mới") }
+                Row(Modifier.horizontalScroll(rememberScrollState())) {
+                    TextButton(onClick = {
+                        val n = Store.create(ctx)
+                        scenarios = Store.list(ctx)
+                        sel = n
+                    }) { Text("＋ Kịch bản mới") }
+                    TextButton(onClick = { importer.launch(arrayOf("*/*")) }) { Text("⬇ Nhập zip") }
+                    TextButton(enabled = chosen != null, onClick = { exporter.launch("${chosen ?: "kich-ban"}.zip") }) {
+                        Text("⬆ Xuất zip")
+                    }
+                }
             }
         }
 
@@ -439,6 +474,16 @@ fun EventScreen(ed: Editor, idx: Int, onBack: () -> Unit) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Switch(checked = ev.enabled, onCheckedChange = { v -> upd { it.copy(enabled = v) } })
                             Text("  Bật")
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Switch(checked = ev.interrupts, onCheckedChange = { v -> upd { it.copy(interrupts = v) } })
+                            Text("  Ưu tiên: ngắt sự kiện khác đang chạy")
+                        }
+                        if (ev.interrupts) {
+                            Text(
+                                "Khi sự kiện này đạt điều kiện lúc một sự kiện khác đang chạy (kể cả đang chờ), sự kiện kia dừng ngay và chuyển sang sự kiện này.",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
                         }
                         Text("Các điều kiện kết hợp bằng: AND = tất cả phải thoả, OR = chỉ cần một cái", style = MaterialTheme.typography.bodySmall)
                         Choice(listOf("AND", "OR"), ev.op) { o -> upd { it.copy(op = o) } }

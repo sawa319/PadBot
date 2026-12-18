@@ -58,22 +58,71 @@ class Engine(
         return if (or && rs.none { it.satisfied }) null else rs
     }
 
+    private class Preempt(val ev: Event, val rs: List<CondRes>)
+
+    @Volatile private var pending: Preempt? = null
+    private var lastPoll = 0L
+
     fun step(sc: Scenario, frame: Frame) {
         for (ev in sc.events) {
             if (stopped || paused) return
             if (!ev.enabled) continue
             val rs = check(ev, frame) ?: continue
-            log("▶ ${ev.name}")
-            run(ev, rs)
+            runChain(sc, ev, rs)
             if (!sc.allMatches) return
         }
     }
 
-    private fun run(ev: Event, rs: List<CondRes>) {
-        for (a in ev.actions) {
-            if (stopped || paused) return
+    /** Chạy một sự kiện; nếu bị sự kiện "ưu tiên ngắt" chen vào thì chuyển ngay sang sự kiện đó. */
+    private fun runChain(sc: Scenario, first: Event, firstRs: List<CondRes>) {
+        var cur = first
+        var rs = firstRs
+        var n = 0
+        pending = null
+        while (true) {
+            log("▶ ${cur.name}")
+            run(sc, cur, rs)
+            val p = pending
+            pending = null
+            if (p == null || stopped || paused || ++n >= 20) return
+            log("  ⏭ ${cur.name} bị ngắt bởi ${p.ev.name}")
+            cur = p.ev
+            rs = p.rs
+        }
+    }
+
+    /** Trong lúc một sự kiện đang chạy, xem có sự kiện bật "ngắt sự kiện khác" nào đã đạt điều kiện không. */
+    private fun pollInterrupt(sc: Scenario, running: Event): Boolean {
+        val now = System.currentTimeMillis()
+        if (now - lastPoll < 100) return false
+        lastPoll = now
+        val cands = sc.events.filter { it.interrupts && it.enabled && it !== running }
+        if (cands.isEmpty()) return false
+        val f = try { dev.grab() } catch (e: Exception) { null } ?: return false
+        for (e in cands) {
+            val r = check(e, f) ?: continue
+            pending = Preempt(e, r)
+            return true
+        }
+        return false
+    }
+
+    private fun waitFor(sc: Scenario, ev: Event, ms: Long) {
+        var left = ms
+        while (left > 0 && !stopped && !paused) {
+            val s = minOf(left, 50L)
+            Thread.sleep(s)
+            left -= s
+            if (pollInterrupt(sc, ev)) return
+        }
+    }
+
+    private fun run(sc: Scenario, ev: Event, rs: List<CondRes>) {
+        for ((i, a) in ev.actions.withIndex()) {
+            if (stopped || paused || pending != null) return
+            if (i > 0 && a.type != "WAIT" && pollInterrupt(sc, ev)) return
             when (a.type) {
-                "WAIT" -> sleepMs(a.ms.toLong())
+                "WAIT" -> waitFor(sc, ev, a.ms.toLong())
                 "CLICK" -> {
                     val p = if (a.on == "DETECTED") detectedPos(a, rs) else Pair(a.x, a.y)
                     if (p != null) dev.click(p.first, p.second, a.holdMs)

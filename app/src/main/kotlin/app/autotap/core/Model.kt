@@ -36,6 +36,7 @@ data class Action(
 data class Event(
     val name: String = "Event",
     val enabled: Boolean = true,
+    val interrupts: Boolean = false,
     val op: String = "AND",
     val conditions: List<Condition> = emptyList(),
     val actions: List<Action> = emptyList(),
@@ -79,6 +80,7 @@ object Json {
                 Event(
                     name = e.optString("name", "Event"),
                     enabled = e.optBoolean("enabled", true),
+                    interrupts = e.optBoolean("interrupts", false),
                     op = e.optString("op", "AND").uppercase(),
                     conditions = e.optJSONArray("conditions").objs { c ->
                         Condition(
@@ -124,6 +126,7 @@ object Json {
             val eo = JSONObject()
             eo.put("name", e.name)
             eo.put("enabled", e.enabled)
+            if (e.interrupts) eo.put("interrupts", true)
             eo.put("op", e.op)
             val cs = JSONArray()
             for (c in e.conditions) {
