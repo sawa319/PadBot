@@ -1,5 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">PadBot</string>
-    <string name="a11y_desc">PadBot dùng quyền này để gửi thao tác chạm (joystick, nút) vào game theo cấu hình của bạn. Không đọc nội dung các app khác.</string>
+    <string name="app_name">AutoTap</string>
+    <string name="a11y_desc">Cho phép AutoTap thực hiện thao tác bấm và vuốt thay bạn theo kịch bản bạn đã cài.</string>
 </resources>
