@@ -64,6 +64,31 @@ Khối `"vision"` trong `layout.json` bật bộ nhận diện theo màu. Mỗi 
   thì bot chạy đúng như trước.
 - `goal` khai báo cho trường hợp tấn công sang PHẢI; `Brain` tự lật theo `attackAngle` (180° = sang trái).
 
+### Cấu hình hiện tại (đo trên ảnh chụp thật của game)
+`layout.json` đã được chỉnh theo một ảnh chụp 960x540: camera sau lưng, khung thành đối thủ ở **phía trên** màn hình
+(`attackAngle` = 90), đội nhà áo **đỏ**, mũi tên xanh navy trên đầu cầu thủ đang điều khiển, đối thủ áo trắng/xám;
+B = chuyền / giữ để tranh bóng, A = sút / xoạc. Có 7 vùng `exclude` (bóng PadBot, joystick, 3 nút, minimap, thanh tên).
+Kết quả trên ảnh đó (có test hồi quy `RealFrameTest`): 7/7 cầu thủ đỏ, 1/1 mũi tên, 6/8 cầu thủ trắng.
+
+Hai hạn chế cần biết:
+- **Bóng trắng không dò được bằng màu** trong góc nhìn này (trùng vạch sân và áo trắng, và có khung bóng bị che),
+  nên `useBall` = false. Bot dùng cầu thủ dưới mũi tên làm mốc: pha tấn công thì dẫn về khung thành và tránh đối thủ,
+  pha phòng thủ thì áp sát đối thủ gần nhất.
+- **Chưa biết lúc nào đang có bóng**: `states.playing` chỉ biết "đang trong trận", pha lấy theo `vision.defaultPhase`.
+  Cần một ảnh chụp thứ hai lúc đang giữ bóng (nhãn nút đổi thành PASS/SHOOT) để nhận biết pha tự động.
+
+### Đọc minimap (mới, chính xác hơn khung nhìn chính)
+Tham khảo cách `SMART.apk` + `DLS27` điều khiển: nó khớp ảnh mẫu (OpenCV) ở vùng **minimap** giữa-dưới để biết
+cầu thủ đang ở đâu trên sân rồi chạy macro cố định. PadBot dùng chung ý tưởng nhưng đọc đầy đủ hơn: `MinimapReader`
+tách áo đỏ (đội nhà), áo xám (đối thủ), áo đỏ viền đen (cầu thủ đang điều khiển) và chấm trắng (bóng) từ vùng minimap,
+đổi sang **mét** trên sân (68 x 105 m, không méo phối cảnh), rồi `PitchSteering` quyết định:
+- **Pha chơi tự suy ra**: người gần bóng nhất thuộc đội nào (đội nhà = tấn công; đối thủ hoặc bóng tự do = phòng thủ).
+  Không cần nhận nhãn nút PASS/SHOOT. Khung ảnh mẫu của bạn ra đúng "đối thủ đang giữ bóng" khớp nhãn PRESSURE.
+- Tấn công: chạy lên khung thành, né đối thủ trong 9 m, sút khi còn ≤ 28 m, chuyền cho đồng đội thoáng khi bị chắn.
+- Phòng thủ: áp sát bóng (giữ B), xoạc (A) khi ≤ 3 m, bấm C đổi người khi đồng đội gần bóng hơn hẳn.
+Khối `vision.minimap` trong `layout.json` bật/tắt và chỉnh màu, vùng quét, ngưỡng. Khi minimap không đọc được quá
+~0,6 s, bot lùi về nhận diện khung nhìn chính rồi logic mẫu.
+
 ### Hiệu chỉnh nhận diện
 1. Chụp ảnh khi đang trong trận (nhấn giữ bong bóng), mở PadBot → **Xem ảnh chụp**, chạm vào bóng / áo cầu thủ
    mình / áo đối thủ để lấy mã màu, dán vào `vision.ball.color`, `self.color`, `opponent.color`.
@@ -72,21 +97,6 @@ Khối `"vision"` trong `layout.json` bật bộ nhận diện theo màu. Mỗi 
    PadBot chụp ở **nửa** độ phân giải nên diện tích tính theo ô lưới (mặc định `step` = 2).
 3. Khi bot chạy, bong bóng hiện `b<bóng> s<mình> o<đối thủ> ok|?` để theo dõi.
 4. Nếu bóng và áo trùng màu với vạch sân/HUD, thu hẹp `roi` hoặc đặt `marker` (màu mũi tên trên đầu cầu thủ đang điều khiển).
-
-## Cấu hình cho chế độ khung thành ở phía trên
-
-- Đội nhà áo đỏ; đối thủ là mọi cầu thủ không mặc đỏ (`opponentByShape`). Đối thủ áo xanh lá sẽ không nhận ra được.
-- Khung thành đối phương ở phía trên (`attackAngle: 90`).
-- Mất bóng: giữ B (tranh bóng), A (xoạc). Có bóng: B (chuyền), A (sút).
-- `defending` nhận bằng chữ PRESSURE trên nút B; trong trận mà không thấy chữ này thì coi là `attacking`
-  (chưa có ảnh chụp lúc có bóng để dò trực tiếp).
-- Sau khi cài bản mới, bấm **Khôi phục mặc định** để bỏ cấu hình cũ đã lưu.
-
-## Minimap
-
-Khối `minimap` trong `layout.json` là đường biên sân trên minimap. Bot ưu tiên đọc minimap
-(bóng trắng, hoặc hồng khi đè lên người giữ bóng; viền đen = cầu thủ đang điều khiển).
-Không đọc được thì dùng màn hình chính.
 
 ## Viết logic của bạn
 

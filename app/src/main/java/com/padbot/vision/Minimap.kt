@@ -1,131 +1,178 @@
 package com.padbot.vision
 
+import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/** Điểm trên sân theo MÉT: x ngang (0..rộng), y dọc (0 = khung thành nhà, dài = khung thành đối thủ). */
+data class Pt(val x: Float, val y: Float)
+
+enum class Owner { OURS, THEIRS, LOOSE }
+
+data class Pitch(
+    /** Cầu thủ đang điều khiển (áo đỏ có viền đen), null nếu không thấy. */
+    val me: Pt?,
+    val ours: List<Pt>,
+    val opponents: List<Pt>,
+    val ball: Pt?,
+    val widthM: Float,
+    val lengthM: Float,
+) {
+    fun dist(a: Pt, b: Pt): Float = hypot(a.x - b.x, a.y - b.y)
+
+    /**
+     * Ai đang giữ bóng: người (cả hai đội) gần quả bóng nhất, nếu trong vòng `looseM` mét.
+     * Biểu tượng bóng trên minimap vẽ sát cạnh người giữ nên không dùng ngưỡng khít.
+     */
+    fun owner(looseM: Float): Owner {
+        val b = ball ?: return Owner.LOOSE
+        val o = ours.minOfOrNull { dist(it, b) } ?: Float.MAX_VALUE
+        val t = opponents.minOfOrNull { dist(it, b) } ?: Float.MAX_VALUE
+        if (min(o, t) > looseM) return Owner.LOOSE
+        return if (o <= t) Owner.OURS else Owner.THEIRS
+    }
+}
 
 /**
- * Đọc minimap: nhìn từ trên xuống, khung thành đối phương luôn ở trên.
- * `pitch` = đường biên sân trên minimap (chuẩn hoá theo màn hình).
- * `tuning` dùng đơn vị "chiều dài sân minimap" cho mọi khoảng cách.
+ * Đọc minimap (góc nhìn từ trên xuống, không méo phối cảnh): áo đỏ = đội nhà, áo xám = đối thủ,
+ * áo đỏ viền đen = cầu thủ đang điều khiển, chấm trắng = bóng. Lấy mẫu từng pixel trong vùng nhỏ.
  */
-data class MinimapConfig(
-    val pitch: Roi,
-    val tuning: VisionConfig = VisionConfig(
-        goalX = 0.5f, goalY = 0f,
-        possessionDist = 0.035f, avoidDist = 0.09f, shootDist = 0.18f,
-        tackleDist = 0.04f, leadSeconds = 0.2f,
-    ),
-)
+class MinimapReader(private val cfg: MinimapConfig) {
+    private var grid = IntArray(0)
+    private var mask = BooleanArray(0)
+    private var visited = BooleanArray(0)
+    private var stack = IntArray(0)
 
-data class MinimapResult(val phase: Phase, val decision: Decision)
+    private class Raw(val cx: Float, val cy: Float, val area: Int, val x0: Int, val x1: Int, val y0: Int, val y1: Int)
 
-class Minimap(private val cfg: MinimapConfig) {
-    private val tracker = BallTracker(cfg.tuning)
-    private val steering = Steering(cfg.tuning)
-    private var lastMs = -1L
-
-    var lastDetections: Detections? = null; private set
-
-    fun reset() { tracker.reset(); lastMs = -1L }
-
-    /** Toạ độ trả về chuẩn hoá 0..1 trong sân minimap; `marker` = cầu thủ đang điều khiển (viền đen). */
-    fun detect(src: PixelSource): Detections {
-        val x0 = (cfg.pitch.x0 * src.width).toInt().coerceIn(0, src.width - 1)
-        val y0 = (cfg.pitch.y0 * src.height).toInt().coerceIn(0, src.height - 1)
-        val w = ((cfg.pitch.x1 * src.width).toInt().coerceIn(x0 + 1, src.width)) - x0
-        val h = ((cfg.pitch.y1 * src.height).toInt().coerceIn(y0 + 1, src.height)) - y0
-        val px = IntArray(w * h) { src.rgb(x0 + it % w, y0 + it / w) }
-
-        var darkN = 0
-        var darkX = 0f
-        var darkY = 0f
-        for (i in px.indices) {
-            if (maxChannel(px[i]) <= 65) { darkN++; darkX += i % w; darkY += i / w }
+    fun read(src: PixelSource): Pitch {
+        val w = src.width
+        val h = src.height
+        val x0 = (cfg.rect.x0 * w).toInt().coerceIn(0, w - 1)
+        val y0 = (cfg.rect.y0 * h).toInt().coerceIn(0, h - 1)
+        val x1 = (cfg.rect.x1 * w).toInt().coerceIn(x0 + 1, w)
+        val y1 = (cfg.rect.y1 * h).toInt().coerceIn(y0 + 1, h)
+        val gw = x1 - x0
+        val gh = y1 - y0
+        val n = gw * gh
+        if (grid.size < n) {
+            grid = IntArray(n); mask = BooleanArray(n); visited = BooleanArray(n); stack = IntArray(n)
         }
-        val marker = if (darkN >= 5) {
-            listOf(Blob((darkX / darkN + 0.5f) / w, (darkY / darkN + 0.5f) / h, darkN, 1f, 1f))
-        } else emptyList()
+        for (gy in 0 until gh) for (gx in 0 until gw) grid[gy * gw + gx] = src.rgb(x0 + gx, y0 + gy)
 
-        return Detections(
-            ball = blobs(px, w, h, 3, ::isBall),
-            self = blobs(px, w, h, 8, ::isRed),
-            opponents = blobs(px, w, h, 8, ::isOpponent),
-            marker = marker,
-            width = w,
-            height = h,
+        // 1) Bóng: chấm sáng nhất (nhỏ), lấy blob lớn nhất.
+        fillMask(cfg.ball, n, null, 0f, gw)
+        val ballRaw = components(gw, gh, cfg.ball.minArea, cfg.ball.maxArea).maxByOrNull { it.area }
+
+        // 2) Đối thủ: màu xám, bỏ vòng viền của quả bóng (cùng tông xám).
+        fillMask(cfg.opponent, n, ballRaw, 3.5f, gw)
+        val oppRaw = components(gw, gh, cfg.opponent.minArea, cfg.opponent.maxArea)
+
+        // 3) Đội nhà: màu đỏ.
+        fillMask(cfg.ours, n, null, 0f, gw)
+        val oursRaw = components(gw, gh, cfg.ours.minArea, cfg.ours.maxArea)
+
+        // 4) Cầu thủ đang điều khiển: biểu tượng đỏ có nhiều điểm đen quanh nó.
+        var me: Raw? = null
+        var best = cfg.outlineMinPixels - 1
+        for (o in oursRaw) {
+            var dark = 0
+            for (y in max(o.y0 - 2, 0)..min(o.y1 + 2, gh - 1))
+                for (x in max(o.x0 - 2, 0)..min(o.x1 + 2, gw - 1)) {
+                    val c = grid[y * gw + x]
+                    if (((c shr 16) and 0xFF) < cfg.outlineMax && ((c shr 8) and 0xFF) < cfg.outlineMax &&
+                        (c and 0xFF) < cfg.outlineMax
+                    ) dark++
+                }
+            if (dark > best) { best = dark; me = o }
+        }
+
+        val pw = cfg.pitchRect.x1 - cfg.pitchRect.x0
+        val ph = cfg.pitchRect.y1 - cfg.pitchRect.y0
+        fun toPt(cx: Float, cy: Float): Pt {
+            val nx = ((x0 + cx + 0.5f) / w - cfg.pitchRect.x0) / pw
+            val ny = ((y0 + cy + 0.5f) / h - cfg.pitchRect.y0) / ph
+            return Pt(nx.coerceIn(0f, 1f) * cfg.pitchWidthM, (1f - ny.coerceIn(0f, 1f)) * cfg.pitchLengthM)
+        }
+        fun pts(list: List<Raw>, unit: Float) = expand(list, unit).map { toPt(it.first, it.second) }
+
+        return Pitch(
+            me = me?.let { toPt(it.cx, it.cy) },
+            ours = pts(oursRaw, cfg.oursUnitArea),
+            opponents = pts(oppRaw, cfg.opponentUnitArea),
+            ball = ballRaw?.let { toPt(it.cx, it.cy) },
+            widthM = cfg.pitchWidthM,
+            lengthM = cfg.pitchLengthM,
         )
     }
 
-    /** null = không thấy bóng hoặc không biết đang điều khiển ai. */
-    fun process(src: PixelSource, nowMs: Long, pressureVisible: Boolean): MinimapResult? {
-        val dt = if (lastMs < 0) 0.06f else (nowMs - lastMs) / 1000f
-        lastMs = nowMs
-        val d = detect(src)
-        lastDetections = d
-        val ball = tracker.update(d.ball, d.aspect, dt) ?: return null
-        val me = d.marker.firstOrNull() ?: pickControlled(d, ball) ?: return null
-
-        fun toBall(b: Blob) = dist(b.x, b.y, ball.x, ball.y, d.aspect)
-        val mine = toBall(me)
-        val theirs = d.opponents.minOfOrNull { toBall(it) } ?: Float.MAX_VALUE
-        val ours = minOf(mine, d.self.minOfOrNull { toBall(it) } ?: Float.MAX_VALUE)
-        val iHaveBall = mine <= cfg.tuning.possessionDist && mine <= theirs
-        // Chữ PRESSURE là bằng chứng chắc chắn đang mất bóng; không thấy thì suy từ minimap.
-        val phase = when {
-            pressureVisible -> Phase.DEFENDING
-            iHaveBall || ours <= theirs -> Phase.ATTACKING
-            else -> Phase.DEFENDING
+    private fun fillMask(spec: ColorSpec, n: Int, exclude: Raw?, exR: Float, gw: Int) {
+        val tr = (spec.rgb shr 16) and 0xFF
+        val tg = (spec.rgb shr 8) and 0xFF
+        val tb = spec.rgb and 0xFF
+        val r2 = exR * exR
+        for (i in 0 until n) {
+            val c = grid[i]
+            var ok = abs(((c shr 16) and 0xFF) - tr) <= spec.tol &&
+                abs(((c shr 8) and 0xFF) - tg) <= spec.tol &&
+                abs((c and 0xFF) - tb) <= spec.tol
+            if (ok && exclude != null) {
+                val dx = (i % gw) - exclude.cx
+                val dy = (i / gw) - exclude.cy
+                if (dx * dx + dy * dy <= r2) ok = false
+            }
+            mask[i] = ok
+            visited[i] = false
         }
-        return MinimapResult(phase, steering.decide(phase, d, ball, me))
     }
 
-    private fun blobs(px: IntArray, w: Int, h: Int, minArea: Int, match: (Int) -> Boolean): List<Blob> {
-        val left = BooleanArray(px.size) { match(px[it]) }
-        val stack = IntArray(px.size)
-        val out = ArrayList<Blob>()
-        for (start in px.indices) {
-            if (!left[start]) continue
-            left[start] = false
+    private fun components(gw: Int, gh: Int, minArea: Int, maxArea: Int): List<Raw> {
+        val n = gw * gh
+        val out = ArrayList<Raw>()
+        for (start in 0 until n) {
+            if (!mask[start] || visited[start]) continue
             var sp = 0
             stack[sp++] = start
-            var n = 0
-            var sx = 0f
-            var sy = 0f
-            var mnx = w; var mxx = 0; var mny = h; var mxy = 0
-            fun push(j: Int) { if (left[j]) { left[j] = false; stack[sp++] = j } }
+            visited[start] = true
+            var count = 0
+            var sx = 0L
+            var sy = 0L
+            var mnx = Int.MAX_VALUE; var mxx = -1
+            var mny = Int.MAX_VALUE; var mxy = -1
             while (sp > 0) {
                 val i = stack[--sp]
-                val x = i % w
-                val y = i / w
-                n++; sx += x; sy += y
-                mnx = minOf(mnx, x); mxx = max(mxx, x); mny = minOf(mny, y); mxy = max(mxy, y)
-                if (x > 0) push(i - 1)
-                if (x < w - 1) push(i + 1)
-                if (y > 0) push(i - w)
-                if (y < h - 1) push(i + w)
+                val x = i % gw
+                val y = i / gw
+                count++; sx += x; sy += y
+                mnx = min(mnx, x); mxx = max(mxx, x)
+                mny = min(mny, y); mxy = max(mxy, y)
+                if (x + 1 < gw) { val j = i + 1; if (mask[j] && !visited[j]) { visited[j] = true; stack[sp++] = j } }
+                if (x > 0) { val j = i - 1; if (mask[j] && !visited[j]) { visited[j] = true; stack[sp++] = j } }
+                if (y + 1 < gh) { val j = i + gw; if (mask[j] && !visited[j]) { visited[j] = true; stack[sp++] = j } }
+                if (y > 0) { val j = i - gw; if (mask[j] && !visited[j]) { visited[j] = true; stack[sp++] = j } }
             }
-            if (n < minArea) continue
-            val bw = mxx - mnx + 1
-            val bh = mxy - mny + 1
-            out += Blob(
-                (sx / n + 0.5f) / w, (sy / n + 0.5f) / h, n,
-                minOf(bw, bh).toFloat() / max(bw, bh), n.toFloat() / (bw * bh),
-            )
+            if (count in minArea..maxArea) {
+                out += Raw(sx.toFloat() / count, sy.toFloat() / count, count, mnx, mxx, mny, mxy)
+            }
         }
         return out
     }
 
-    private fun r(c: Int) = (c shr 16) and 0xFF
-    private fun g(c: Int) = (c shr 8) and 0xFF
-    private fun b(c: Int) = c and 0xFF
-    private fun maxChannel(c: Int) = max(r(c), max(g(c), b(c)))
-
-    private fun isGrass(c: Int) = g(c) > b(c) + 20 && g(c) >= r(c)
-    private fun isRed(c: Int) = r(c) >= 110 && r(c) - g(c) >= 70 && r(c) - b(c) >= 60
-
-    /** Bóng trắng, hoặc hồng khi bóng đè lên icon đỏ của người đang giữ bóng. */
-    private fun isBall(c: Int) = r(c) >= 190 && g(c) >= 105 && b(c) >= 105 &&
-        (minOf(g(c), b(c)) >= 200 || r(c) - g(c) >= 30)
-
-    private fun isOpponent(c: Int) =
-        !isGrass(c) && !isRed(c) && !isBall(c) && maxChannel(c) >= 140
+    /** Hai biểu tượng chồng lên nhau tạo một blob lớn: tách thành k điểm dọc theo trục dài của hộp bao. */
+    private fun expand(list: List<Raw>, unit: Float): List<Pair<Float, Float>> {
+        val out = ArrayList<Pair<Float, Float>>()
+        for (r in list) {
+            if (unit <= 0f || r.area <= 1.5f * unit) { out += r.cx to r.cy; continue }
+            val k = (r.area / unit).roundToInt().coerceAtLeast(2)
+            val horizontal = (r.x1 - r.x0) >= (r.y1 - r.y0)
+            for (i in 0 until k) {
+                val t = (i + 0.5f) / k
+                if (horizontal) out += (r.x0 + (r.x1 - r.x0 + 1) * t - 0.5f) to r.cy
+                else out += r.cx to (r.y0 + (r.y1 - r.y0 + 1) * t - 0.5f)
+            }
+        }
+        return out
+    }
 }

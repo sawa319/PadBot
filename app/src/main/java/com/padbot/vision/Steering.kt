@@ -3,7 +3,7 @@ package com.padbot.vision
 import kotlin.math.hypot
 
 enum class Phase { ATTACKING, DEFENDING }
-enum class Action { NONE, PASS, SHOOT, SPRINT, TACKLE }
+enum class Action { NONE, PASS, SHOOT, SPRINT, TACKLE, SWITCH }
 
 /** angleDeg = null nghĩa là thả joystick. */
 data class Decision(val angleDeg: Float?, val action: Action)
@@ -24,15 +24,16 @@ fun pickControlled(d: Detections, ball: BallState?): Blob? {
 class Steering(private val cfg: VisionConfig) {
 
     fun decide(phase: Phase, d: Detections, ball: BallState?, me: Blob?): Decision {
-        if (me == null || ball == null) return Decision(null, Action.NONE)
+        if (me == null) return Decision(null, Action.NONE)
         return if (phase == Phase.ATTACKING) attack(d, ball, me) else defend(d, ball, me)
     }
 
-    private fun attack(d: Detections, ball: BallState, me: Blob): Decision {
+    /** ball == null: không biết vị trí bóng => coi như đang giữ bóng (pha tấn công) và dẫn bóng về khung thành. */
+    private fun attack(d: Detections, ball: BallState?, me: Blob): Decision {
         val a = d.aspect
-        val toBall = dist(me.x, me.y, ball.x, ball.y, a)
+        val toBall = if (ball == null) 0f else dist(me.x, me.y, ball.x, ball.y, a)
 
-        if (toBall > cfg.possessionDist) {
+        if (ball != null && toBall > cfg.possessionDist) {
             val tx = ball.x + ball.vx * cfg.leadSeconds
             val ty = ball.y + ball.vy * cfg.leadSeconds
             val act = if (toBall > 0.15f) Action.SPRINT else Action.NONE
@@ -69,12 +70,22 @@ class Steering(private val cfg: VisionConfig) {
         return Decision(angle, action)
     }
 
-    private fun defend(d: Detections, ball: BallState, me: Blob): Decision {
+    /** Không có bóng trong tầm nhìn thì áp sát đối thủ gần nhất (nhiều khả năng đang giữ bóng). */
+    private fun defend(d: Detections, ball: BallState?, me: Blob): Decision {
         val a = d.aspect
-        val toBall = dist(me.x, me.y, ball.x, ball.y, a)
-        val tx = ball.x + ball.vx * cfg.leadSeconds
-        val ty = ball.y + ball.vy * cfg.leadSeconds
-        val act = if (toBall <= cfg.tackleDist) Action.TACKLE else Action.SPRINT
+        val tx: Float
+        val ty: Float
+        if (ball != null) {
+            tx = ball.x + ball.vx * cfg.leadSeconds
+            ty = ball.y + ball.vy * cfg.leadSeconds
+        } else {
+            val o = d.opponents.minByOrNull { dist(me.x, me.y, it.x, it.y, a) }
+                ?: return Decision(null, Action.NONE)
+            tx = o.x
+            ty = o.y
+        }
+        val toTarget = dist(me.x, me.y, tx, ty, a)
+        val act = if (toTarget <= cfg.tackleDist) Action.TACKLE else Action.SPRINT
         return Decision(angleDeg(me.x, me.y, tx, ty, a), act)
     }
 }

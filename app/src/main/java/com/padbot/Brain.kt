@@ -1,8 +1,9 @@
 package com.padbot
 
 import com.padbot.vision.Action
-import com.padbot.vision.Minimap
+import com.padbot.vision.MinimapReader
 import com.padbot.vision.Phase
+import com.padbot.vision.PitchSteering
 import com.padbot.vision.VisionPipeline
 import kotlin.random.Random
 
@@ -15,7 +16,7 @@ import kotlin.random.Random
  * Khi cấu hình có khối "vision" (enabled), bot nhìn thấy bóng/cầu thủ qua VisionPipeline và
  * chạy theo bóng, đưa bóng về khung thành, sút/chuyền/tắc bóng theo khoảng cách.
  * Nếu không thấy bóng quá lâu (hoặc vision tắt) thì quay lại logic mẫu cũ (attack()/defend()):
- * chỉ chạy theo hướng tấn công (hoặc lùi về và giữ B), không bấm nút mù.
+ * chạy theo hướng tấn công và chuyền/sút theo nhịp ngẫu nhiên.
  */
 class Brain(private val cfg: Config) {
     var state = "no_frame"
@@ -27,9 +28,12 @@ class Brain(private val cfg: Config) {
 
     private val vision: VisionPipeline? =
         if (cfg.vision.enabled) VisionPipeline(cfg.vision.forAttackAngle(cfg.attackAngle)) else null
+    /** Đọc minimap (vị trí chính xác mọi cầu thủ + bóng). Ưu tiên hơn nhận diện khung nhìn chính. */
+    private val mini: Pair<MinimapReader, PitchSteering>? =
+        if (cfg.vision.enabled && cfg.vision.minimap.enabled)
+            MinimapReader(cfg.vision.minimap) to PitchSteering(cfg.vision.minimap)
+        else null
     private var unseen = 0
-    private val minimap = cfg.minimap?.let { Minimap(it) }
-    private var mapPhase: Phase? = null
 
     private val rnd = Random(System.nanoTime())
     private var lastMenuTap = 0L
@@ -51,7 +55,6 @@ class Brain(private val cfg: Config) {
             state = s
             nextAction = now + 300   // chờ một chút khi vừa đổi trạng thái
             vision?.reset()
-            minimap?.reset()
             unseen = 0
         }
 
@@ -63,32 +66,46 @@ class Brain(private val cfg: Config) {
             }
             s == "attacking" -> play(f, t, now, Phase.ATTACKING)
             s == "defending" -> play(f, t, now, Phase.DEFENDING)
+            // "playing": đang trong trận nhưng chưa biết có bóng hay không -> theo vision.defaultPhase
+            s == "playing" -> if (!playMinimap(f, t, now)) play(f, t, now,
+                if (cfg.vision.defaultPhase == "defending") Phase.DEFENDING else Phase.ATTACKING)
             else -> t.releaseAll()   // không nhận ra màn hình -> buông tay, an toàn
         }
     }
 
+    /**
+     * Quyết định dựa trên minimap. Trả về true nếu đã xử lý (kể cả giữ lệnh cũ trong lúc mất dấu ngắn);
+     * false nếu không có minimap hoặc mất dấu quá lâu => dùng đường dự phòng.
+     */
+    private fun playMinimap(f: Frame?, t: TouchController, now: Long): Boolean {
+        val m = mini ?: return false
+        if (f == null) return false
+        val pitch = m.first.read(FrameSource(f))
+        val seen = pitch.me != null
+        debug = "m o${pitch.ours.size} x${pitch.opponents.size} b${if (pitch.ball != null) 1 else 0}" +
+            if (seen) " ok" else " ?"
+        if (!seen) {
+            unseen++
+            return unseen <= GRACE_FRAMES      // giữ lệnh cũ một lúc, quá lâu thì dùng đường dự phòng
+        }
+        unseen = 0
+        val phase = m.second.phaseOf(pitch)
+        val dec = m.second.decide(pitch, phase)
+        act(dec.angleDeg, dec.action, t, now, phase)
+        return true
+    }
+
     /** Dùng vision nếu thấy bóng + cầu thủ; mất dấu ngắn thì giữ lệnh cũ, mất lâu thì dùng logic mẫu. */
     private fun play(f: Frame?, t: TouchController, now: Long, phase: Phase) {
-        // Ưu tiên minimap; không đọc được thì dùng màn hình chính.
-        val mm = if (f != null) minimap?.process(FrameSource(f), now, phase == Phase.DEFENDING) else null
-        if (mm != null) {
-            val d = minimap?.lastDetections
-            debug = "map s${d?.self?.size ?: 0} o${d?.opponents?.size ?: 0}"
-            if (mapPhase != mm.phase) {
-                mapPhase = mm.phase
-                nextAction = maxOf(nextAction, now + 200)
-            }
-            unseen = 0
-            act(mm.decision.angleDeg, mm.decision.action, t, now, mm.phase)
-            return
-        }
         val vp = vision
         if (vp != null && f != null) {
             val dec = vp.process(FrameSource(f), now, phase)
             val d = vp.lastDetections
+            // Thấy cầu thủ đang điều khiển là đủ nếu không dùng bóng (useBall=false); ngược lại cần cả bóng.
+            val seen = vp.lastMe != null && (!cfg.vision.useBall || vp.lastBall != null)
             debug = "b${d?.ball?.size ?: 0} s${d?.self?.size ?: 0} o${d?.opponents?.size ?: 0}" +
-                if (vp.lastBall != null && vp.lastMe != null) " ok" else " ?"
-            if (vp.lastBall != null && vp.lastMe != null) {
+                if (seen) " ok" else " ?"
+            if (seen) {
                 unseen = 0
                 act(dec.angleDeg, dec.action, t, now, phase)
                 return
@@ -115,7 +132,8 @@ class Brain(private val cfg: Config) {
             when (action) {
                 Action.SHOOT -> { t.tap("shoot", 220); nextAction = now + 700 }
                 Action.PASS -> { t.tap("pass"); nextAction = now + 500 }
-                Action.TACKLE -> { t.tap("tackle"); nextAction = now + 1500 }
+                Action.TACKLE -> { t.tap("tackle"); nextAction = now + 800 }
+                Action.SWITCH -> { t.tap("switch"); nextAction = now + 1200 }
                 else -> {}
             }
         }
@@ -126,17 +144,31 @@ class Brain(private val cfg: Config) {
         wander = (wander + rnd.nextFloat() * 16f - 8f).coerceIn(-35f, 35f)
     }
 
-    /** Không thấy bóng: chỉ chạy lên, không bấm mù (A là xoạc khi mất bóng, dễ phạm lỗi). */
     private fun attack(t: TouchController, now: Long) {
         drift()
         t.hold("pressure", false)
         t.joystick(cfg.attackAngle + wander, 1f)
+        t.hold("sprint", true)
+        if (now >= nextAction) {
+            val r = rnd.nextFloat()
+            when {
+                r < 0.55f -> t.tap("pass")
+                r < 0.80f -> t.tap("through")
+                else -> t.tap("shoot", 220)
+            }
+            nextAction = now + 900 + rnd.nextLong(900)
+        }
     }
 
     private fun defend(t: TouchController, now: Long) {
         drift()
+        t.hold("sprint", false)
         t.joystick(cfg.attackAngle + 180f + wander, 0.8f)
         t.hold("pressure", true)
+        if (now >= nextAction) {
+            t.tap("tackle")
+            nextAction = now + 1200 + rnd.nextLong(800)
+        }
     }
 
     private companion object {
